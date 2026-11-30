@@ -347,9 +347,17 @@ fn main() {
         .manage(state)
         .setup(move|app| {
             for config in app.config().app.windows.clone() {
-                tauri::WebviewWindowBuilder::from_config(app,&config)?
-                    .data_directory(directory.join("webview2"))
-                    .build()?;
+                let mut window = tauri::WebviewWindowBuilder::from_config(app,&config)?
+                    .data_directory(directory.join("webview2"));
+                if let Some(monitor) = app.primary_monitor()? {
+                    let area = monitor.work_area().size.to_logical::<f64>(monitor.scale_factor());
+                    // inner_size leaves out the title bar and borders
+                    let height = (area.height - 40.0).max(config.min_height.unwrap_or(0.0));
+                    if config.height > height {
+                        window = window.inner_size(config.width, height).center();
+                    }
+                }
+                window.build()?;
             }
             Ok(())
         })
