@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Scroll the main view, the first-time setup screen and every dialog when the window is too short to show them, with a fade at the bottom edge while more lies below. Nothing is cut off in a small window any more.
+- Open the window no taller than the screen. On a small or scaled screen it used to extend past the bottom edge.
+
 ## 1.3.0 - 2026-10-30
 
 - Replace the Python desktop application with a Rust and Tauri application while retaining the existing interface and settings.
