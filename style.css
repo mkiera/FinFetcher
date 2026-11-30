@@ -235,11 +235,94 @@ body {
 }
 
 /* === Layout === */
+/* Fills the window and scrolls, so content taller than the window stays
+   reachable. "safe" centring falls back to top alignment once the content
+   overflows; plain centring would push the top out of reach. */
 .container {
     width: 100%;
-    max-width: 500px;
+    height: 100%;
     padding: 20px;
     z-index: 10;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: safe center;
+    overflow-y: auto;
+    scrollbar-gutter: stable both-edges;
+    scroll-timeline: --main-scroll block;
+}
+
+.container > * {
+    width: 100%;
+    max-width: 460px;
+    flex-shrink: 0;
+}
+
+/* === Scroll Fade ===
+   Fades the bottom edge of a scrolling area while more content lies below.
+   The scroll timeline is inactive when everything fits, so no fade shows. */
+@property --fade-end {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+
+/* The main view gets an overlay instead of a mask: a mask on .container would
+   stop the card's backdrop blur from reaching the bubbles behind it. */
+body {
+    timeline-scope: --main-scroll;
+}
+
+body::after {
+    content: "";
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 72px;
+    z-index: 11;
+    pointer-events: none;
+    background: linear-gradient(to bottom, transparent, rgba(13, 27, 42, 0.92));
+    opacity: 0;
+    animation: hide-scroll-overlay linear both;
+    animation-timeline: --main-scroll;
+    animation-range: calc(100% - 56px) 100%;
+}
+
+@keyframes hide-scroll-overlay {
+    from {
+        opacity: 1;
+    }
+}
+
+.modal-content,
+.setup-container {
+    --fade-size: 56px;
+    mask:
+        linear-gradient(black, black) no-clip subtract,
+        linear-gradient(to bottom, transparent, black) 0 100% / 100% var(--fade-end) no-repeat no-clip;
+    animation: hide-fade-end linear both;
+    animation-timeline: scroll(self block);
+    animation-range: calc(100% - var(--fade-size)) 100%;
+}
+
+@keyframes hide-fade-end {
+    from {
+        --fade-end: var(--fade-size);
+    }
+}
+
+.container::-webkit-scrollbar,
+.modal-content::-webkit-scrollbar,
+.setup-container::-webkit-scrollbar {
+    width: 6px;
+}
+
+.container::-webkit-scrollbar-thumb,
+.modal-content::-webkit-scrollbar-thumb,
+.setup-container::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.2);
+    border-radius: 3px;
 }
 
 header {
@@ -809,7 +892,14 @@ select:focus {
 .modal-content {
     width: 90%;
     max-width: 400px;
+    max-height: calc(100% - 40px);
+    overflow-y: auto;
     text-align: center;
+}
+
+/* A flex column with a height limit shrinks its children before it scrolls */
+.modal-content > * {
+    flex-shrink: 0;
 }
 
 .modal h2 {
@@ -998,8 +1088,16 @@ input:checked+.slider:before {
 .setup-container {
     width: 90%;
     max-width: 420px;
+    max-height: calc(100% - 40px);
+    overflow-y: auto;
     text-align: center;
-    animation: fadeIn 0.5s ease;
+    animation: fadeIn 0.5s ease, hide-fade-end linear both;
+    animation-timeline: auto, scroll(self block);
+    animation-range: normal, calc(100% - var(--fade-size)) 100%;
+}
+
+.setup-container > * {
+    flex-shrink: 0;
 }
 
 .setup-header h1 {
@@ -1179,7 +1277,7 @@ input:checked+.slider:before {
 
 .stream-player-wrapper video {
     width: 100%;
-    max-height: 450px;
+    max-height: min(450px, calc(100vh - 170px));
     display: block;
     background: black;
 }
