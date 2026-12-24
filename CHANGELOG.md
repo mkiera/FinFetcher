@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+## 1.3.1 - 2026-12-24
+
+- Start the download or stream when Enter is pressed in the link box.
+- Save audio as mp3 when the title contains a percent sign, such as "100% Pure Love". With cover art on, the default, these downloads failed.
+- Shorten file names that are too long for Windows. Videos with very long titles, such as long Reddit posts, failed to download.
+- Save videos whose title contains ".temp.". The finished file was skipped and the download was reported as failed.
+- Start the download on the first click after pasting a new link while the previous video's preview is showing. That click did nothing.
+- Scroll the main view, the first-time setup screen and every dialog when the window is too short to show them, with a fade at the bottom edge while more lies below.
+- Open the window no taller than the screen. On a small or scaled screen it used to extend past the bottom edge.
+- Match subtitles to the clip when trimming with Precise trim on. They kept the timing of the full video.
+- Keep the cover art when a clip is cut after a full download, which happens with Fast trim off or when a source does not support it.
+- Download the whole video when Trim Video is on but the range covers all of it, instead of encoding it again.
+- Start with the full range when a link was pasted during a download. The trim range of the previous video was used for it.
+- Ask about existing subtitle files together with the video, before the download starts. A second question used to come after the download.
+- Ask only once to stop a running download when the close button is clicked more than once.
+- Show why the FFmpeg installation failed on the first-time setup screen. The buttons came back without a message.
+- Correct the FFmpeg download size on the setup screen to about 120 MB.
+- Remove the partial download when FinFetcher closes during the installation of FFmpeg, Deno or yt-dlp, and clean up ones left by earlier versions.
+- Show the release list of the selected update channel when another channel answers later. The list and the Update button could belong to the wrong channel.
+- Stop reporting "You are on the latest version" for the Alpha channel, which has no automatic check.
+- Say when GitHub's hourly limit stops an update check, instead of "Could not reach GitHub".
+- Leave storyboard sizes out of the Quality list, so it no longer offers 180p for videos that do not have it.
+- Show normal folder paths in the log and the "File already exists" dialog, without the "\\?\" prefix.
+- Show "Unknown Title" for playlist entries without a title, and keep "Downloading..." on the button when the mode is changed during a download.
+- Describe Log to File correctly in Settings. The setting is saved, but the text said it was not.
+- Remove the update log, damaged settings backups and partial tool downloads when uninstalling with "remove settings".
+
 ## 1.3.1-beta.3 - 2026-12-24
 
 - Start the download or stream when Enter is pressed in the link box.
