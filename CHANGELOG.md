@@ -5,6 +5,7 @@
 - Save audio as mp3 when the title contains a percent sign, such as "100% Pure Love". With cover art on, the default, these downloads failed.
 - Shorten file names that are too long for Windows. Videos with very long titles, such as long Reddit posts, failed to download.
 - Save videos whose title contains ".temp.". The finished file was skipped and the download was reported as failed.
+- Ask about existing subtitle files together with the video, before the download starts. A second question used to come after the download.
 - Match subtitles to the clip when trimming with Precise trim on. They kept the timing of the full video.
 - Keep the cover art when a clip is cut after a full download, which happens with Fast trim off or when a source does not support it.
 - Download the whole video when Trim Video is on but the range covers all of it, instead of encoding it again.

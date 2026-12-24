@@ -629,9 +629,17 @@ impl Downloads {
             } else {
                 source_name.clone()
             };
-            output.prepare(&[source_name, final_name], &job.cancelled, |paths| {
-                job.ask(paths, sink)
-            })?;
+            let mut names = vec![source_name.clone(), final_name];
+            for (language, subtitle) in info["requested_subtitles"]
+                .as_object()
+                .into_iter()
+                .flatten()
+            {
+                if let Some(extension) = subtitle["ext"].as_str() {
+                    names.push(source_name.with_extension(format!("{language}.{extension}")));
+                }
+            }
+            output.prepare(&names, &job.cancelled, |paths| job.ask(paths, sink))?;
             *destination = output.destination.clone();
             if use_archive && archive_destination != *destination {
                 archive_baseline = archive_lines(&destination.join(".finfetcher-archive.txt"))?;
