@@ -220,6 +220,8 @@ async function loadVersion() {
 
 // Fetch video info when URL input loses focus
 document.getElementById('urlInput').addEventListener('blur', async (e) => {
+    // Hiding the preview here would move the button away mid-click. The download fetches its own info
+    if (['downloadBtn', 'flipperClipperBtn'].includes(e.relatedTarget?.id)) return;
     const url = e.target.value.trim();
     // A fetch resets the log and preview, which belong to the running download
     if (downloadInFlight || downloadStarting) return;
@@ -227,6 +229,14 @@ document.getElementById('urlInput').addEventListener('blur', async (e) => {
         currentUrl = url;
         await fetchVideoInfo(url);
     }
+});
+
+document.getElementById('urlInput').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.repeat || e.isComposing) return;
+    e.preventDefault();
+    initiateDownload();
+    // Keeping focus would let another Enter restart a stream behind its player
+    if (e.target.value.trim()) e.target.blur();
 });
 
 document.getElementById('updateViewLink').addEventListener('click', async event => {
