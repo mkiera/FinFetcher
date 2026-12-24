@@ -535,6 +535,42 @@ impl Tools {
         Ok(())
     }
 
+    pub fn wait_for_install(&self, deadline: Instant) {
+        while matches!(self.install.try_lock(), Err(TryLockError::WouldBlock))
+            && Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+
+    // A crash or a forced exit leaves the partial download of an install behind.
+    pub fn remove_leftovers(&self) {
+        const STALE: Duration = Duration::from_secs(24 * 3600);
+        for (folder, prefixes) in [
+            (
+                self.root.clone(),
+                &[".ffmpeg-staging-", ".deno-staging-"][..],
+            ),
+            (self.root.join("ytdlp-bin"), &[".staging-"][..]),
+        ] {
+            let Ok(entries) = fs::read_dir(folder) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let stale = entry.metadata().is_ok_and(|info| {
+                    info.is_dir()
+                        && info
+                            .modified()
+                            .is_ok_and(|at| at.elapsed().is_ok_and(|age| age > STALE))
+                });
+                if stale && prefixes.iter().any(|prefix| name.starts_with(prefix)) {
+                    let _ = fs::remove_dir_all(entry.path());
+                }
+            }
+        }
+    }
+
     pub fn diagnostics(&self) -> Value {
         let ffmpeg = self.ffmpeg();
         let ffprobe = self.ffprobe();

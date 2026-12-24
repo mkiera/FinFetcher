@@ -7,7 +7,10 @@ use finfetcher::{
 use serde_json::{json, Value};
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
     time::Duration,
 };
 use tauri::{Emitter, Manager};
@@ -20,6 +23,7 @@ struct Desktop {
     downloads: Arc<Downloads>,
     updater: Arc<Updater>,
     version: String,
+    asking_to_close: AtomicBool,
 }
 
 fn request(
@@ -318,13 +322,18 @@ fn main() {
         updater.set_identity(identity);
     }
     let pruner = updater.clone();
-    std::thread::spawn(move || pruner.prune_downloads());
+    let leftovers = tools.clone();
+    std::thread::spawn(move || {
+        pruner.prune_downloads();
+        leftovers.remove_leftovers();
+    });
     let state = Desktop {
         settings,
         tools,
         downloads,
         updater,
         version,
+        asking_to_close: AtomicBool::new(false),
     };
     let mut context = tauri::generate_context!();
     let hidden = std::env::args().any(|argument| argument == "--hidden");
@@ -369,12 +378,14 @@ fn main() {
                 tauri::async_runtime::spawn_blocking(move||{
                     let state=handle.state::<Desktop>();
                     if state.downloads.busy() {
+                        if state.asking_to_close.swap(true, Ordering::AcqRel) {return;}
                         let confirmed=handle.dialog()
                             .message("Closing FinFetcher stops the current download. Existing files will be kept.")
                             .title("Stop download?")
                             .kind(MessageDialogKind::Warning)
                             .buttons(MessageDialogButtons::OkCancel)
                             .blocking_show();
+                        state.asking_to_close.store(false, Ordering::Release);
                         if !confirmed {return;}
                     }
                     state.downloads.close();
