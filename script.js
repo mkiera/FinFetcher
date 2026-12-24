@@ -229,6 +229,14 @@ document.getElementById('urlInput').addEventListener('blur', async (e) => {
     }
 });
 
+document.getElementById('urlInput').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.repeat || e.isComposing) return;
+    e.preventDefault();
+    initiateDownload();
+    // Keeping focus would let another Enter restart a stream behind its player
+    if (e.target.value.trim()) e.target.blur();
+});
+
 document.getElementById('updateViewLink').addEventListener('click', async event => {
     event.preventDefault();
     try {

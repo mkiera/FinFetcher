@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Start the download or stream when Enter is pressed in the link box.
+
 ## 1.3.1-beta.2 - 2026-12-24
 
 - Save audio as mp3 when the title contains a percent sign, such as "100% Pure Love". With cover art on, the default, these downloads failed.
