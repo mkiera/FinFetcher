@@ -1167,6 +1167,10 @@ input:checked+.slider:before {
     margin-top: 10px;
 }
 
+.setup-status:empty {
+    display: none;
+}
+
 .setup-buttons {
     display: flex;
     flex-direction: column;
@@ -1623,13 +1627,6 @@ header {
     font-weight: 600;
     letter-spacing: 0.3px;
     vertical-align: middle;
-}
-
-/* Same shape as .settings-mode-tag, but this one is a warning rather than a
-   label: it marks the one group in the panel that is not written to disk */
-.settings-session-tag {
-    background: rgba(255, 180, 100, 0.18);
-    color: #ffb464;
 }
 
 /* An option that is on but doing nothing. Amber rather than red — nothing has
