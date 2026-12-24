@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.3.1-beta.2 - 2026-12-24
+
 - Save audio as mp3 when the title contains a percent sign, such as "100% Pure Love". With cover art on, the default, these downloads failed.
 - Shorten file names that are too long for Windows. Videos with very long titles, such as long Reddit posts, failed to download.
 - Save videos whose title contains ".temp.". The finished file was skipped and the download was reported as failed.
