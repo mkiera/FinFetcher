@@ -19,6 +19,9 @@ let downloadInFlight = false;
 let downloadStarting = false;
 let streamRequestSequence = 0;
 let infoRequestSequence = 0;
+let releaseRequestSequence = 0;
+// The link the trim range on screen was set for
+let trimUrl = '';
 const desktop = window.desktop;
 
 // Initialize - check for ffmpeg first
@@ -126,6 +129,9 @@ async function installFFmpeg() {
     buttons.classList.add('hidden');
     progress.classList.remove('hidden');
     if (note) note.classList.add('hidden');
+    status.textContent = 'Connecting...';
+    status.style.color = '';
+    progressFill.style.width = '0%';
 
     // Put the setup screen back so the user can retry or browse manually
     const showFailure = (message) => {
@@ -155,7 +161,7 @@ async function installFFmpeg() {
                 return false;
             } else if (data.success === false) {
                 settled = true;
-                showFailure('Installation failed. Please try again or browse manually.');
+                showFailure(`Installation failed: ${data.error || data.status}. Please try again or browse manually.`);
                 return false;
             }
         });
@@ -250,11 +256,11 @@ function selectMode(mode) {
     if (mode === 'stream') {
         advancedOptions.style.display = 'none';
         if (downloadLocationToggle) downloadLocationToggle.style.display = 'none';
-        downloadBtn.textContent = 'Stream';
+        if (!downloadBtn.disabled) downloadBtn.textContent = 'Stream';
     } else {
         advancedOptions.style.display = '';
         if (downloadLocationToggle) downloadLocationToggle.style.display = '';
-        downloadBtn.textContent = 'Download';
+        if (!downloadBtn.disabled) downloadBtn.textContent = 'Download';
     }
 
     // Stream mode has no download to stop, and the mode cards stay clickable
@@ -301,6 +307,10 @@ function toggleTrimInputs() {
     inputs.classList.toggle('hidden', !isChecked);
 }
 
+function noteTrimEdit() {
+    trimUrl = document.getElementById('urlInput').value.trim();
+}
+
 // Progress arrives five times a second, so an uncapped log slows the WebView over long downloads
 const LOG_LIMIT = 1000;
 
@@ -334,7 +344,8 @@ async function fetchVideoInfo(url, preserveState = false) {
         if (data.error) throw new Error(data.error);
 
         videoDuration = data.duration || 0;
-        if (!preserveState) {
+        // A range set for another video would silently cut this one
+        if (!preserveState || trimUrl !== url) {
             initializeSlider();
         }
 
@@ -344,7 +355,7 @@ async function fetchVideoInfo(url, preserveState = false) {
 
         qualitySelect.innerHTML = '<option value="max">Max (4K/8K)</option><option value="1080p">1080p Compatible</option>';
         if (data.formats && data.formats.length > 0) {
-            const heights = [...new Set(data.formats.map(f => f.height).filter(h => h && h >= 144))].sort((a, b) => b - a);
+            const heights = [...new Set(data.formats.filter(f => f.vcodec !== 'none').map(f => f.height).filter(h => h && h >= 144))].sort((a, b) => b - a);
             if (heights.length > 0) {
                 qualitySelect.innerHTML = '<option value="max">Max (Best)</option>';
                 heights.forEach(h => {
@@ -435,7 +446,7 @@ function populatePreviewPanel(data) {
 
             const entryTitle = document.createElement('span');
             entryTitle.className = 'playlist-entry-title';
-            entryTitle.textContent = `${index + 1}. ${entry.title}`;
+            entryTitle.textContent = `${index + 1}. ${entry.title || 'Unknown Title'}`;
 
             const entryDuration = document.createElement('span');
             entryDuration.className = 'playlist-entry-duration';
@@ -658,6 +669,11 @@ async function startDownload(type, passToFlipperClipper = false) {
             alert("Please enter a valid trim range — the end time must be after the start time.");
             resetUI();
             return;
+        }
+        // The whole video needs no cut, and cutting would re-encode all of it
+        if (videoDuration > 0 && startSec <= 0 && endSec >= Math.floor(videoDuration)) {
+            trimStart = null;
+            trimEnd = null;
         }
     }
 
@@ -971,6 +987,7 @@ function switchSettingsSection(section) {
 
 function switchUpdateTab(channel) {
     currentChannel = channel;
+    document.getElementById('updateCheckStatus').textContent = '';
     // Match on data-channel, not the bare .settings-tab class — the top-level
     // section tabs share that class and would be deactivated here
     document.querySelectorAll('.settings-tab[data-channel]').forEach(tab => {
@@ -1138,6 +1155,7 @@ async function refreshReleases() {
 }
 
 async function fetchReleases(channel) {
+    const requestSequence = ++releaseRequestSequence;
     const listEl = document.getElementById('releasesList');
     selectedRelease = null;
     document.getElementById('installSelectedBtn').disabled = true;
@@ -1148,8 +1166,9 @@ async function fetchReleases(channel) {
     // between two full lists — one frame of collapsed panel on every tab
     // switch. The placeholder still exists, but only appears when a fetch is
     // slow enough that an unchanged list would read as the click not working.
-    const slowTimer = setTimeout(
-        () => showReleasesMessage(listEl, 'Loading releases...'), 400);
+    const slowTimer = setTimeout(() => {
+        if (requestSequence === releaseRequestSequence) showReleasesMessage(listEl, 'Loading releases...');
+    }, 400);
 
     const buildLineEl = document.getElementById('currentBuildLine');
 
@@ -1166,6 +1185,7 @@ async function fetchReleases(channel) {
         if (channel === 'alpha') {
             const response = await desktop.request('/api/update/artifacts');
             const data = await response.json();
+            if (requestSequence !== releaseRequestSequence) return;
 
             if (data.error) {
                 showReleasesMessage(listEl, `Error: ${data.error}`);
@@ -1230,6 +1250,7 @@ async function fetchReleases(channel) {
         // Stable / Pre-release channels use releases endpoint
         const response = await desktop.request(`/api/update/releases?channel=${channel}`);
         const data = await response.json();
+        if (requestSequence !== releaseRequestSequence) return;
 
         if (data.error) {
             showReleasesMessage(listEl, `Error: ${data.error}`);
@@ -1290,6 +1311,7 @@ async function fetchReleases(channel) {
         swapIn(rows, firstSelectable);
 
     } catch (e) {
+        if (requestSequence !== releaseRequestSequence) return;
         showReleasesMessage(listEl, `Failed to load: ${e.message}`);
     } finally {
         clearTimeout(slowTimer);
@@ -1401,7 +1423,7 @@ async function checkForUpdates({ bypassCooldown = false, surfaceSkipped = false 
         return data;
     } catch (e) {
         console.warn('Update check error:', e);
-        return null;
+        return { error: e.message };
     }
 }
 
@@ -1418,12 +1440,11 @@ async function manualCheckForUpdates() {
         const data = await checkForUpdates({ bypassCooldown: true, surfaceSkipped: true });
         restartUpdateCheckTimer();
 
-        if (!data) {
-            statusEl.textContent = '❌ Could not reach GitHub';
-            statusEl.className = 'update-check-status error';
-        } else if (data.error) {
+        if (data.error) {
             statusEl.textContent = `❌ ${data.error}`;
             statusEl.className = 'update-check-status error';
+        } else if (data.skipped) {
+            statusEl.textContent = 'Alpha builds have no automatic check. Pick one from the list above.';
         } else if (data.available && data.update) {
             statusEl.textContent = `✅ Update available: v${data.update.version}`;
             statusEl.className = 'update-check-status success';
@@ -2048,8 +2069,12 @@ function bindControls() {
             switchUpdateTab: element => switchUpdateTab(element.dataset.channel),
             refreshReleases, manualCheckForUpdates, installSelectedVersion,
         },
-        change: {toggleTrimInputs, updateFromText, saveUpdateSettings, saveDownloadSettings},
-        input: {updateSlider: element => updateSlider(element.dataset.handle)},
+        change: {
+            toggleTrimInputs: () => { noteTrimEdit(); toggleTrimInputs(); },
+            updateFromText: () => { noteTrimEdit(); updateFromText(); },
+            saveUpdateSettings, saveDownloadSettings,
+        },
+        input: {updateSlider: element => { noteTrimEdit(); updateSlider(element.dataset.handle); }},
     };
     for (const [event, handlers] of Object.entries(actions)) {
         document.querySelectorAll(`[data-${event}]`).forEach(element => {

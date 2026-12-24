@@ -76,7 +76,7 @@ foreach ($scenario in @('running', 'blocked', 'rollback', 'prerequisite')) {
             if ($setup.ExitCode -eq 0) { throw "The $scenario upgrade unexpectedly succeeded." }
             if (-not (Test-Path -LiteralPath (Join-Path $install ($name + '.exe')))) { throw 'Failed upgrade removed the previous executable.' }
             if ($scenario -eq 'blocked' -and $old.HasExited) { throw 'Blocked update terminated the old application.' }
-            if (-not $old.HasExited) { Stop-Process -Id $old.Id }
+            if (-not $old.HasExited) { Stop-Process -Id $old.Id; $old.WaitForExit() }
             if ((Get-Content -LiteralPath (Join-Path $install '_internal/runtime.pyd') -Raw) -ne 'old-runtime') { throw 'Failed upgrade did not restore the previous runtime.' }
             if ((Get-Content -LiteralPath (Join-Path $install 'version.txt') -Raw) -eq 'new') { throw 'Failed upgrade left the new version stamp.' }
             if ((Get-FileHash -LiteralPath (Join-Path $install ($name + '.exe'))).Hash -ne $previousHash) { throw 'Failed upgrade did not restore the old executable bytes.' }

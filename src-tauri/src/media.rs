@@ -324,6 +324,107 @@ pub fn video_encode_args(extension: &str, encoder: &str) -> Vec<String> {
     values.into_iter().map(String::from).collect()
 }
 
+pub fn is_subtitle(path: &Path) -> bool {
+    path.extension()
+        .and_then(|s| s.to_str())
+        .is_some_and(|s| matches!(s, "vtt" | "srt"))
+}
+
+// FFmpeg shifts every cue back when one starts before the cut, so the times are rewritten here.
+pub fn cut_subtitles(text: &str, range: (f64, f64)) -> String {
+    let milliseconds = |seconds: f64| (seconds * 1000.0).round() as u64;
+    let (from, to) = (milliseconds(range.0), milliseconds(range.1));
+    let text = text.replace("\r\n", "\n");
+    let mut blocks = Vec::new();
+    for block in text.split("\n\n") {
+        let lines: Vec<&str> = block.lines().collect();
+        let Some(index) = lines.iter().position(|line| line.contains("-->")) else {
+            blocks.push(block.to_owned());
+            continue;
+        };
+        let Some(times) = cue_times(lines[index]) else {
+            blocks.push(block.to_owned());
+            continue;
+        };
+        if times.end <= from || times.start >= to {
+            continue;
+        }
+        let mut cue: Vec<String> = lines[..index].iter().map(|s| s.to_string()).collect();
+        cue.push(format!(
+            "{} --> {}{}",
+            cue_time(times.start.saturating_sub(from), times.separator),
+            cue_time(times.end.min(to) - from, times.separator),
+            times.settings
+        ));
+        cue.extend(lines[index + 1..].iter().map(|line| shift_tags(line, from)));
+        blocks.push(cue.join("\n"));
+    }
+    let mut result = blocks.join("\n\n");
+    if result.trim().is_empty() {
+        // FFmpeg refuses an SRT file without cues.
+        result = "1\n00:00:00,000 --> 00:00:00,001\n ".into();
+    }
+    if !result.ends_with('\n') {
+        result.push('\n');
+    }
+    result
+}
+
+struct CueTimes<'a> {
+    start: u64,
+    end: u64,
+    separator: char,
+    settings: &'a str,
+}
+
+fn cue_times(line: &str) -> Option<CueTimes<'_>> {
+    let (start, rest) = line.split_once("-->")?;
+    let rest = rest.trim_start();
+    let split = rest.find(char::is_whitespace).unwrap_or(rest.len());
+    let (end, settings) = rest.split_at(split);
+    Some(CueTimes {
+        start: cue_milliseconds(start)?,
+        end: cue_milliseconds(end)?,
+        separator: if start.contains(',') { ',' } else { '.' },
+        settings,
+    })
+}
+
+fn cue_milliseconds(value: &str) -> Option<u64> {
+    timestamp(&value.trim().replace(',', ".")).map(|seconds| (seconds * 1000.0).round() as u64)
+}
+
+fn cue_time(value: u64, separator: char) -> String {
+    let (seconds, milliseconds) = (value / 1000, value % 1000);
+    format!(
+        "{:02}:{:02}:{:02}{separator}{milliseconds:03}",
+        seconds / 3600,
+        seconds / 60 % 60,
+        seconds % 60
+    )
+}
+
+// YouTube's automatic captions time each word with a tag such as <00:00:03.500>.
+fn shift_tags(line: &str, from: u64) -> String {
+    let mut result = String::new();
+    let mut rest = line;
+    while let Some(open) = rest.find('<') {
+        let Some(close) = rest[open..].find('>') else {
+            break;
+        };
+        let tag = &rest[open + 1..open + close];
+        result.push_str(&rest[..open]);
+        match cue_milliseconds(tag).filter(|_| tag.contains(':')) {
+            Some(at) => {
+                result.push_str(&format!("<{}>", cue_time(at.saturating_sub(from), '.')));
+            }
+            None => result.push_str(&rest[open..=open + close]),
+        }
+        rest = &rest[open + close + 1..];
+    }
+    result + rest
+}
+
 pub fn trim_args(
     source: &Path,
     output: &Path,
@@ -343,24 +444,37 @@ pub fn trim_args(
     ];
     let extension = source.extension().and_then(|s| s.to_str()).unwrap_or("");
     let audio: Option<Vec<&str>> = match extension {
-        "mp3" => Some(vec!["-vn", "-c:a", "libmp3lame", "-b:a", "192k"]),
-        "m4a" | "aac" => Some(vec!["-vn", "-c:a", "aac", "-b:a", "192k"]),
-        "flac" => Some(vec!["-vn", "-c:a", "flac"]),
+        "mp3" => Some(vec!["-c:a", "libmp3lame", "-b:a", "192k"]),
+        "m4a" => Some(vec!["-c:a", "aac", "-b:a", "192k"]),
+        "aac" => Some(vec!["-vn", "-c:a", "aac", "-b:a", "192k"]),
+        "flac" => Some(vec!["-c:a", "flac"]),
         "opus" => Some(vec!["-vn", "-c:a", "libopus", "-b:a", "128k"]),
         "ogg" => Some(vec!["-vn", "-c:a", "libvorbis", "-q:a", "5"]),
         "wav" => Some(vec!["-vn", "-c:a", "pcm_s16le"]),
         _ => None,
     };
+    let mut extend = |values: &[&str]| args.extend(values.iter().map(|s| s.to_string()));
     if let Some(audio) = audio {
-        args.extend(audio.into_iter().map(String::from));
-    } else if precise {
-        args.extend(video_encode_args(extension, encoder));
+        if !audio.contains(&"-vn") {
+            // The only picture in an audio file is its cover.
+            extend(&["-map", "0:a", "-map", "0:v?", "-c:v", "copy"]);
+            extend(&["-disposition:v", "attached_pic"]);
+        }
+        extend(&audio);
     } else {
-        args.extend(
-            ["-c", "copy", "-avoid_negative_ts", "make_zero"]
-                .into_iter()
-                .map(String::from),
-        );
+        // Stream 0 is the video. Any later one is the cover, which stays as it is.
+        extend(&["-map", "0", "-dn", "-c", "copy"]);
+        if matches!(extension, "mp4" | "m4v" | "mov") {
+            // FFmpeg gives mov_text wrong times when it seeks. The subtitle file has the right ones.
+            extend(&["-sn"]);
+        }
+        if precise {
+            let encode = video_encode_args(extension, encoder);
+            extend(&encode.iter().map(String::as_str).collect::<Vec<_>>());
+            extend(&["-c:v:1", "copy"]);
+        } else {
+            extend(&["-avoid_negative_ts", "make_zero"]);
+        }
     }
     args.extend([
         "-map_metadata".into(),
@@ -537,6 +651,22 @@ mod tests {
         assert!(args
             .windows(2)
             .any(|w| w == ["-avoid_negative_ts", "make_zero"]));
+    }
+
+    #[test]
+    fn cut_subtitles_start_at_zero_and_keep_cues_that_cross_the_cut() {
+        let source = "WEBVTT\r\nKind: captions\r\n\r\n00:00:00.000 --> 00:00:02.000\r\nGone\r\n\r\n00:02.500 --> 00:00:03.750 align:start\r\nCrosses<00:00:03.500><c> in</c>\r\n\r\n00:00:06.500 --> 00:00:09.000\r\nTwo\r\nlines\r\n\r\n00:00:07.000 --> 00:00:08.000\r\nAfter\r\n";
+        assert_eq!(
+            cut_subtitles(source, (3.0, 7.0)),
+            "WEBVTT\nKind: captions\n\n00:00:00.000 --> 00:00:00.750 align:start\nCrosses<00:00:00.500><c> in</c>\n\n00:00:03.500 --> 00:00:04.000\nTwo\nlines\n"
+        );
+        assert_eq!(
+            cut_subtitles(
+                "7\n01:00:01,250 --> 01:00:02,500\n<i>Hour</i>\n",
+                (3600.5, 3610.0)
+            ),
+            "7\n00:00:00,750 --> 00:00:02,000\n<i>Hour</i>\n"
+        );
     }
 
     #[test]

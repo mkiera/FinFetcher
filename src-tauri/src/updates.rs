@@ -122,7 +122,12 @@ fn request(client: &Client, value: &str) -> Result<Response, String> {
             .get(url.clone())
             .header("Accept", "application/vnd.github+json")
             .send()
-            .map_err(|e| e.to_string())?;
+            .map_err(|_| {
+                format!(
+                    "Could not reach {}. Check your connection and try again.",
+                    url.host_str().unwrap_or("the update server")
+                )
+            })?;
         if response.status().is_redirection() {
             let location = response
                 .headers()
@@ -135,6 +140,13 @@ fn request(client: &Client, value: &str) -> Result<Response, String> {
             }
             url = next;
             continue;
+        }
+        if url.host_str() == Some("api.github.com")
+            && matches!(response.status().as_u16(), 403 | 429)
+        {
+            return Err(
+                "GitHub allows only a limited number of checks each hour. Try again later.".into(),
+            );
         }
         return response.error_for_status().map_err(|e| e.to_string());
     }
