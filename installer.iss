@@ -264,6 +264,10 @@ end;
 procedure RemoveManagedData(DataDir: String);
 begin
   DeleteFile(DataDir + '\config.json');
+  DelTree(DataDir + '\config.json.corrupt-*', False, True, False);
+  DeleteFile(DataDir + '\update.log');
+  DelTree(DataDir + '\.ffmpeg-staging-*', False, True, True);
+  DelTree(DataDir + '\.deno-staging-*', False, True, True);
   DelTree(DataDir + '\ffmpeg', True, True, True);
   DelTree(DataDir + '\ytdlp', True, True, True);
   DelTree(DataDir + '\ytdlp-bin', True, True, True);

@@ -50,8 +50,8 @@
                     <div class="setup-progress-bar">
                         <div id="setupProgressFill" class="setup-progress-fill"></div>
                     </div>
-                    <p id="setupStatus" class="setup-status">Connecting...</p>
                 </div>
+                <p id="setupStatus" class="setup-status" role="status"></p>
 
                 <!-- Buttons (hidden during install) -->
                 <div id="setupButtons" class="setup-buttons">
@@ -67,7 +67,7 @@
                 </div>
 
                 <p class="setup-note">
-                    ~30 MB download • Saved to AppData
+                    ~120 MB download • Saved to AppData
                 </p>
             </div>
         </div>
@@ -662,19 +662,12 @@
 
                 <div class="settings-divider"></div>
 
-                <!-- Kept apart from everything above it because it is the one
-                     control here that /api/settings does not store: it is read
-                     straight off the checkbox when a download starts. Sitting
-                     among the saved rows, it looked like it persisted too. -->
-                <h3 class="settings-subheading">This session
-                    <span class="settings-mode-tag settings-session-tag">Not saved</span>
-                </h3>
+                <h3 class="settings-subheading">Log</h3>
 
                 <div class="toggle-row">
                     <div class="settings-label">
                         <span>Log to File</span>
-                        <span class="settings-hint">Writes download_log.txt beside the downloaded files. Off again
-                            the next time FinFetcher starts.</span>
+                        <span class="settings-hint">Writes download_log.txt beside the downloaded files.</span>
                     </div>
                     <label class="switch small">
                         <input type="checkbox" id="logToggle" data-change="saveDownloadSettings">

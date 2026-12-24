@@ -7,7 +7,8 @@ New-Item -ItemType Directory -Path $payload | Out-Null
 & rustc --edition 2021 (Join-Path $project 'tests/fixtures/update_app.rs') -o (Join-Path $payload 'FinFetcher.exe')
 if ($LASTEXITCODE -ne 0) { throw 'Uninstaller fixture compilation failed.' }
 [IO.File]::WriteAllText((Join-Path $payload 'version.txt'), 'new')
-$managed = @('ffmpeg', 'ytdlp', 'ytdlp-bin', 'deno', 'tools', 'cache', 'webview2')
+$managed = @('ffmpeg', 'ytdlp', 'ytdlp-bin', 'deno', 'tools', 'cache', 'webview2', '.ffmpeg-staging-Ab01z9', '.deno-staging-Ab01z9')
+$managedFiles = @('config.json', 'config.json.corrupt-20261030-120000', 'update.log')
 $cookieExports = @('cookies-Ab01z9', 'cookies-4321-Ab01z9')
 $preserved = @('user-video.mp4', 'cookies-personal/notes.txt', 'cookies-12-34-Ab01z9/notes.txt', 'other/user-owned.txt')
 $silent = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/NOICONS', '/TASKS=')
@@ -23,7 +24,7 @@ foreach ($removeData in @($false, $true)) {
         New-Item -ItemType Directory -Path (Join-Path $state $directory) | Out-Null
         [IO.File]::WriteAllText((Join-Path $state "$directory/test.bin"), 'managed')
     }
-    [IO.File]::WriteAllText((Join-Path $state 'config.json'), '{"preserve":true}')
+    foreach ($file in $managedFiles) { [IO.File]::WriteAllText((Join-Path $state $file), '{"preserve":true}') }
     foreach ($file in $preserved) {
         New-Item -ItemType Directory -Path (Split-Path -Parent (Join-Path $state $file)) -Force | Out-Null
         [IO.File]::WriteAllText((Join-Path $state $file), 'user-owned')
@@ -42,7 +43,7 @@ foreach ($removeData in @($false, $true)) {
         if ([DateTime]::UtcNow -gt $deadline) { throw 'Uninstaller did not finish its data cleanup.' }
         Start-Sleep -Milliseconds 20
     }
-    foreach ($path in $managed + @('config.json')) {
+    foreach ($path in $managed + $managedFiles) {
         if ((Test-Path -LiteralPath (Join-Path $state $path)) -eq $removeData) { throw "Incorrect $scenario behavior for $path" }
     }
     foreach ($path in $cookieExports + @('updates', 'cookies')) {
