@@ -677,7 +677,7 @@ fn get_text(client: &Client, url: &str, cancel: &AtomicBool) -> Result<String, S
             .send()
             .await
             .and_then(reqwest::Response::error_for_status)
-            .map_err(|e| format!("Could not check {url}: {e}"))?;
+            .map_err(|e| format!("Could not check {url}: {}", e.without_url()))?;
         let mut bytes = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
             check_cancel(cancel)?;

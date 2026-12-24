@@ -987,6 +987,7 @@ function switchSettingsSection(section) {
 
 function switchUpdateTab(channel) {
     currentChannel = channel;
+    document.getElementById('updateCheckStatus').textContent = '';
     // Match on data-channel, not the bare .settings-tab class — the top-level
     // section tabs share that class and would be deactivated here
     document.querySelectorAll('.settings-tab[data-channel]').forEach(tab => {
