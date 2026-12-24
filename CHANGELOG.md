@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.3.1-beta.3 - 2026-12-24
+
 - Start the download or stream when Enter is pressed in the link box.
 - Start the download on the first click after pasting a new link while the previous video's preview is showing. That click did nothing.
 
