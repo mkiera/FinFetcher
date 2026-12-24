@@ -321,6 +321,11 @@ impl Drop for DownloadOutput {
     }
 }
 
+// canonicalize adds this prefix on Windows, and nobody types paths that way.
+pub fn plain_path(text: &str) -> String {
+    text.replace(r"\\?\UNC\", r"\\").replace(r"\\?\", "")
+}
+
 fn with_failures(error: String, failures: Vec<String>) -> String {
     if failures.is_empty() {
         error
@@ -500,7 +505,9 @@ fn collect(root: &Path, folder: &Path, result: &mut Vec<PathBuf>) -> Result<(), 
             if name.starts_with(".finfetcher-")
                 || name.ends_with(".part")
                 || name.ends_with(".ytdl")
-                || name.contains(".temp.")
+                || Path::new(&name)
+                    .file_stem()
+                    .is_some_and(|stem| stem.to_string_lossy().ends_with(".temp"))
             {
                 continue;
             }

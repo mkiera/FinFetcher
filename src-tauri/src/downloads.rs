@@ -2,7 +2,7 @@ use crate::{
     events::EventSink,
     integrations,
     media::{self, add, enabled, string, DownloadRequest},
-    output::DownloadOutput,
+    output::{plain_path, DownloadOutput},
     process,
     settings::Settings,
     tools::Tools,
@@ -41,7 +41,11 @@ impl Job {
         self.check()?;
         let id = uuid::Uuid::new_v4().to_string();
         *self.destination.lock().unwrap_or_else(|e| e.into_inner()) = (Some(id.clone()), None);
-        sink(json!({"destination_request":{"id":id,"paths":paths}}));
+        let shown: Vec<_> = paths
+            .iter()
+            .map(|path| plain_path(&path.to_string_lossy()))
+            .collect();
+        sink(json!({"destination_request":{"id":id,"paths":shown}}));
         let mut answer = self
             .destination
             .lock()
@@ -210,9 +214,11 @@ impl Downloads {
     pub fn close(&self) {
         self.shutdown.store(true, Ordering::Release);
         self.cancel();
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        state.closing = true;
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).closing = true;
         let deadline = Instant::now() + Duration::from_secs(15);
+        // An install that is still stopping has yet to delete its partial download.
+        self.tools.wait_for_install(deadline);
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         while state.job.is_some() && Instant::now() < deadline {
             state = self
                 .finished
@@ -243,6 +249,7 @@ impl Downloads {
                     .ok(),
             );
             Arc::new(move |event: Value| {
+                let event = plain_paths(event);
                 if let Some(line) = event["log"].as_str().or_else(|| event["error"].as_str()) {
                     if let Some(file) = file.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
                         let _ = writeln!(file, "{line}");
@@ -251,7 +258,7 @@ impl Downloads {
                 sink(event);
             }) as EventSink
         } else {
-            sink
+            Arc::new(move |event| sink(plain_paths(event)))
         };
         sink(json!({"log":"> [FinFetcher] Preparing download..."}));
         let result =
@@ -608,7 +615,15 @@ impl Downloads {
             let name = output_filename(&info)
                 .and_then(|p| Path::new(p).file_name())
                 .ok_or("yt-dlp did not provide an output filename.")?;
-            let source_name = PathBuf::from(name);
+            // With the \\?\ prefix, FFmpeg takes a % in the cover's name for a pattern and finds no file.
+            let percent_fails = request.mode == "audio"
+                && extension == "mp3"
+                && enabled(settings, "embed_thumbnail");
+            let safe_names = safe_output_names(&name.to_string_lossy(), percent_fails);
+            let source_name = match &safe_names {
+                Some(safe) => PathBuf::from(&safe.file),
+                None => PathBuf::from(name),
+            };
             let final_name = if request.mode == "audio" {
                 source_name.with_extension(extension)
             } else {
@@ -653,6 +668,10 @@ impl Downloads {
                 fast,
                 &encoder,
             )?;
+            if let Some(safe) = &safe_names {
+                add(&mut args, "--output", &safe.template);
+                add(&mut args, "--output", &safe.chapter_template);
+            }
             self.tool_args(&mut args);
             args.extend_from_slice(cookies);
             args.extend([
@@ -690,6 +709,40 @@ impl Downloads {
                 sink(
                     json!({"log":if enabled(settings,"precise_trim") {"> [FinFetcher] Fetching and precisely encoding the selected range."} else {"> [FinFetcher] Copying the selected range from the preceding keyframe."}}),
                 );
+            }
+            // yt-dlp embeds whole subtitles into a clip, so it gets files that are cut already.
+            if let (true, true, Some(range)) = (
+                fast,
+                enabled(settings, "subtitles_enabled"),
+                request.trim()?,
+            ) {
+                let mut plain = settings.clone();
+                for key in ["embed_subtitles", "embed_thumbnail", "embed_metadata"] {
+                    plain[key] = false.into();
+                }
+                let mut subtitle_args =
+                    media::options(request, &plain, output.path(), Some(extension), false, "")?;
+                if let Some(safe) = &safe_names {
+                    add(&mut subtitle_args, "--output", &safe.template);
+                }
+                self.tool_args(&mut subtitle_args);
+                subtitle_args.extend_from_slice(cookies);
+                subtitle_args.push("--skip-download".into());
+                add(
+                    &mut subtitle_args,
+                    "--load-info-json",
+                    &info_path.to_string_lossy(),
+                );
+                let _ = process::run(
+                    executable,
+                    &subtitle_args,
+                    &job.cancelled,
+                    Some(INFO_TIMEOUT),
+                    |_, _| {},
+                );
+                job.check()?;
+                cut_subtitle_files(&output, range)?;
+                args.push("--no-overwrites".into());
             }
             let mut final_file = None;
             let result = process::run(executable, &args, &job.cancelled, None, |_, line| {
@@ -759,6 +812,7 @@ impl Downloads {
                         "Trimming failed: {error}. The full download was retained."
                     )));
                 }
+                cut_subtitle_files(&output, range)?;
             }
         }
         job.check()?;
@@ -915,6 +969,72 @@ impl Downloads {
             );
         }
     }
+}
+
+fn cut_subtitle_files(output: &DownloadOutput, range: (f64, f64)) -> Result<(), String> {
+    for name in output.files()? {
+        let path = output.path().join(name);
+        if media::is_subtitle(&path) {
+            let Ok(text) = fs::read_to_string(&path) else {
+                continue;
+            };
+            fs::write(&path, media::cut_subtitles(&text, range)).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+struct SafeNames {
+    file: String,
+    template: String,
+    chapter_template: String,
+}
+
+// Windows allows 255 UTF-16 units in a file name, and yt-dlp adds up to about 40 while it works.
+const NAME_LIMIT: usize = 210;
+
+fn safe_output_names(name: &str, percent_fails: bool) -> Option<SafeNames> {
+    let (stem, extension) = name.rsplit_once('.')?;
+    let percent_fails = percent_fails && stem.contains('%');
+    if stem.encode_utf16().count() <= NAME_LIMIT && !percent_fails {
+        return None;
+    }
+    let replaced = stem.replace('%', "\u{ff05}");
+    let stem = if percent_fails { &replaced } else { stem };
+    let literal = |limit| shorten(stem, limit).replace('%', "%%");
+    Some(SafeNames {
+        file: format!("{}.{extension}", shorten(stem, NAME_LIMIT)),
+        template: format!("{}.%(ext)s", literal(NAME_LIMIT)),
+        chapter_template: format!(
+            "chapter:{} - %(section_number)03d %(section_title).80s.%(ext)s",
+            literal(120)
+        ),
+    })
+}
+
+fn shorten(text: &str, limit: usize) -> String {
+    let mut units = 0;
+    let end = text
+        .char_indices()
+        .find(|(_, c)| {
+            units += c.len_utf16();
+            units > limit
+        })
+        .map_or(text.len(), |(index, _)| index);
+    // yt-dlp expands $NAME and a leading ~ in an output template.
+    text[..end]
+        .trim_end_matches([' ', '.'])
+        .replace('$', "\u{ff04}")
+        .replace('~', "\u{ff5e}")
+}
+
+fn plain_paths(mut event: Value) -> Value {
+    for key in ["log", "error"] {
+        if let Some(text) = event[key].as_str().filter(|text| text.contains(r"\\?\")) {
+            event[key] = plain_path(text).into();
+        }
+    }
+    event
 }
 
 const INFO_TIMEOUT: Duration = Duration::from_secs(45);
